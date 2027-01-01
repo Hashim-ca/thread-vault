@@ -1,5 +1,6 @@
-import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { AuthOrchestrationReadScope, PrivateTurnScopes } from "@t3tools/contracts/auth";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import { OrchestrationV2ThreadBoundedSnapshot } from "@t3tools/contracts/orchestrationV2";
 import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
@@ -25,6 +26,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import { matchesIfNoneMatch } from "../httpConditional.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import {
   buildBoundedThreadProjection,
@@ -72,6 +74,7 @@ export const layer = HttpApiBuilder.group(
     const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const providers = yield* ProviderInstanceRegistry;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
     const digest = yield* Digest.Digest;
@@ -250,6 +253,42 @@ export const layer = HttpApiBuilder.group(
             traceLocalHandlerWork,
           );
           return HttpServerResponse.stream(body, { contentType: "application/json" });
+        }),
+      )
+      .handle(
+        "privateTurn",
+        Effect.fn("environment.orchestration.privateTurn")(function* ({ payload }) {
+          yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+            Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
+          );
+          for (const scope of PrivateTurnScopes) yield* requireEnvironmentScope(scope);
+          const { target } = payload;
+          if (
+            target.environmentId !== (yield* environment.getEnvironmentId) ||
+            payload.history.reduce(
+              (size, entry) => size + entry.text.length,
+              payload.prompt.length,
+            ) >
+              512 * 1024
+          ) {
+            return yield* failEnvironmentInvalidRequest("private_turn_unavailable");
+          }
+          const project = yield* projectStore
+            .get(target.projectId)
+            .pipe(Effect.catch(() => failEnvironmentInternal("internal_error")));
+          const instance = yield* providers.getInstance(ProviderInstanceId.make(target.provider));
+          if (
+            project._tag === "None" ||
+            project.value.workspaceRoot !== target.workspaceRoot ||
+            !instance?.enabled ||
+            instance.driverKind !== target.provider ||
+            !instance.privateTurn
+          ) {
+            return yield* failEnvironmentInvalidRequest("private_turn_unavailable");
+          }
+          return yield* instance
+            .privateTurn(payload)
+            .pipe(Effect.catch((reason) => failEnvironmentInvalidRequest(reason)));
         }),
       )
       .handle(

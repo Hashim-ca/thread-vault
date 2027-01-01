@@ -1,12 +1,16 @@
 import { type StaticScreenProps, useIsFocused, useNavigation } from "@react-navigation/native";
 import {
   createThreadVault,
+  privateVaultName,
   vaultMessages as labels,
   vaultEntryLabel,
   vaultPage,
   type ThreadVault,
 } from "@t3tools/client-runtime/thread-vault";
-import { mobileVaultCrypto, mobileVaultStorage } from "@t3tools/client-runtime/thread-vault/mobile";
+import { useAtomValue } from "@effect/atom-react";
+import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+import { useProjects } from "../../state/entities";
+import { mobileVaultCrypto, mobileVaultFiles } from "@t3tools/client-runtime/thread-vault/mobile";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { getRandomValues } from "expo-crypto";
 import { useMessages } from "gt-react-native";
@@ -22,24 +26,38 @@ import { SecretTextInput } from "../../components/ui/SecretTextInput";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useAppActive } from "../../lib/appState";
 import { writeFileAtomically } from "../../lib/atomic-file";
+import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-async function vaultFile() {
+async function vaultFile(name: string) {
   const { File, Paths } = await import("expo-file-system");
-  return new File(Paths.document, "thread-vault.enc");
+  return new File(Paths.document, name);
 }
-
-const storage = mobileVaultStorage(
-  async () => {
-    const file = await vaultFile();
+const storage = mobileVaultFiles(
+  async (name) => {
+    const file = await vaultFile(name);
     return file.exists ? file.text() : null;
   },
-  async (value) => writeFileAtomically(await vaultFile(), value),
+  async (name, value) => writeFileAtomically(await vaultFile(name), value),
 );
 
-export function ThreadVaultSheet({ route }: StaticScreenProps<ScopedThreadRef | undefined>) {
+type Source = ScopedThreadRef | { private: true } | undefined;
+export function ThreadVaultSheet({ route }: StaticScreenProps<Source>) {
+  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
+  return (
+    <VaultSession key={privateVaultName(accountId)} source={route.params} accountId={accountId} />
+  );
+}
+
+function VaultSession({ source, accountId }: { source: Source; accountId: string | null }) {
   const m = useMessages();
+  const projects = useProjects();
+  const privateMode = source && "private" in source;
+  const run = useAtomCommand(orchestrationEnvironment.privateTurn, {
+    reportFailure: false,
+    reportDefect: false,
+  });
   const navigation = useNavigation();
   const active = useAppActive();
   const focused = useIsFocused();
@@ -50,20 +68,25 @@ export function ThreadVaultSheet({ route }: StaticScreenProps<ScopedThreadRef | 
   });
   const [vault] = useState(() =>
     createThreadVault(
-      storage,
+      storage(privateMode ? privateVaultName(accountId) + ".enc" : "thread-vault.enc"),
       mobileVaultCrypto((n) => getRandomValues(new Uint8Array(n))),
-      route.params ?? null,
+      source && "threadId" in source ? source : null,
       load,
+      privateMode ? { accountId, run } : undefined,
     ),
   );
   const view = useSyncExternalStore(vault.subscribe, vault.read);
+  const environments = useAtomValue(environmentPresentations.presentationsAtom);
+  const canSend = useAtomValue(
+    orchestrationEnvironment.privateTurnPermissionAtom(view.target?.environmentId ?? null),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Release decrypted data on app or navigation blur.
   useEffect(() => {
     if (active && focused) void vault.start();
     return vault.lock;
   }, [vault, active, focused]);
   if (!active || !focused) return null;
-  const title = m(view.saving ? labels.save : labels.title);
+  const title = m(privateMode ? labels.private : view.saving ? labels.save : labels.title);
   function close() {
     vault.lock();
     navigation.goBack();
@@ -79,6 +102,11 @@ export function ThreadVaultSheet({ route }: StaticScreenProps<ScopedThreadRef | 
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
+      {privateMode && (
+        <Text className="text-sm text-foreground">
+          {m(labels.privateHelp)} {accountId && m(labels.account)}
+        </Text>
+      )}
       {view.saving && (
         <Text className="text-sm text-foreground">
           {m(labels.notice)} {m(labels.limit)}
@@ -97,22 +125,64 @@ export function ThreadVaultSheet({ route }: StaticScreenProps<ScopedThreadRef | 
         <>
           {view.saved && <Text>{m(labels.saved)}</Text>}
           <View className="flex-row gap-2">
-            {selected && <Button label={m(labels.back)} onPress={() => vault.select(null)} />}
+            {(selected || view.target) && !view.running && !view.unsaved && (
+              <Button
+                label={m(privateMode ? labels.privateBack : labels.back)}
+                onPress={() => vault.select(null)}
+              />
+            )}
             <Button tone="primary" label={m(labels.lock)} onPress={close} />
           </View>
           {selected && <Text className="text-lg font-semibold">{selected.title}</Text>}
-          <AppTextInput
-            placeholder={m(labels.search)}
-            accessibilityLabel={m(labels.search)}
-            value={view.query}
-            onChangeText={vault.search}
-            autoCorrect={false}
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            importantForAutofill="no"
-          />
-          {rows.length === 0 && <Text>{m(view.copies.length ? labels.none : labels.empty)}</Text>}
+          {view.target && (
+            <Text className="text-sm text-foreground">
+              {view.target.provider === "codex" ? "Codex" : "Claude Code"} ·{" "}
+              {environments.get(view.target.environmentId)?.entry.target.label ??
+                view.target.environmentId}{" "}
+              · {view.target.workspaceRoot}
+            </Text>
+          )}
+          {privateMode && !view.target && !view.query && (
+            <>
+              <Text className="text-sm text-foreground">{m(labels.privateNew)}</Text>
+              {!projects.length && (
+                <Text className="text-sm text-foreground">{m(labels.privateUnavailable)}</Text>
+              )}
+              {projects.map(({ id, environmentId, workspaceRoot, title }) => (
+                <View className="gap-2" key={environmentId + ":" + id}>
+                  <Text className="text-sm text-foreground">
+                    {title} · {environments.get(environmentId)?.entry.target.label ?? environmentId}{" "}
+                    · {workspaceRoot}
+                  </Text>
+                  {(["codex", "claudeAgent"] as const).map((provider) => (
+                    <Button
+                      key={provider}
+                      label={provider === "codex" ? "Codex" : "Claude Code"}
+                      onPress={() =>
+                        vault.compose({ projectId: id, environmentId, workspaceRoot, provider })
+                      }
+                    />
+                  ))}
+                </View>
+              ))}
+            </>
+          )}
+          {(!view.target || selected) && (
+            <AppTextInput
+              placeholder={m(privateMode ? labels.privateSearch : labels.search)}
+              accessibilityLabel={m(privateMode ? labels.privateSearch : labels.search)}
+              value={view.query}
+              onChangeText={vault.search}
+              autoCorrect={false}
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              importantForAutofill="no"
+            />
+          )}
+          {rows.length === 0 && (!privateMode || view.query.length > 0) && (
+            <Text>{m(view.copies.length ? labels.none : labels.empty)}</Text>
+          )}
           {rows.map((row) =>
             "index" in row ? (
               <Button
@@ -132,14 +202,50 @@ export function ThreadVaultSheet({ route }: StaticScreenProps<ScopedThreadRef | 
             ),
           )}
           {more && <Button label={m(labels.more)} onPress={vault.showMore} />}
+          {view.target &&
+            !view.confirming &&
+            (view.running ? (
+              <Text className="text-sm text-foreground">{m(labels.privateRunning)}</Text>
+            ) : view.unsaved ? (
+              <Button label={m(labels.privateRetry)} onPress={() => void vault.saveReply()} />
+            ) : !canSend ? (
+              <Text className="text-sm text-foreground">{m(labels.privateUnavailable)}</Text>
+            ) : (
+              <>
+                {selected?.pending && !view.error && (
+                  <Text className="text-sm text-foreground">{m(labels.privateMissing)}</Text>
+                )}
+                <AppTextInput
+                  multiline
+                  value={view.prompt}
+                  onChangeText={vault.setPrompt}
+                  accessibilityLabel={m(labels.privatePrompt)}
+                  placeholder={m(labels.privatePrompt)}
+                  autoCorrect={false}
+                  spellCheck={false}
+                  autoComplete="off"
+                  importantForAutofill="no"
+                />
+                <Button
+                  tone="primary"
+                  label={m(labels.privateSend)}
+                  disabled={!view.prompt.trim()}
+                  onPress={() => void vault.send()}
+                />
+              </>
+            ))}
           {view.confirming && (
             <>
-              <Text>{m(labels.warning)}</Text>
+              <Text>{m(privateMode ? labels.privateWarning : labels.warning)}</Text>
               <Button label={m(labels.cancel)} onPress={vault.cancelRemoval} />
             </>
           )}
-          {selected && (
-            <Button tone="danger" label={m(labels.remove)} onPress={() => void vault.remove()} />
+          {selected && !view.running && !view.unsaved && (
+            <Button
+              tone="danger"
+              label={m(privateMode ? labels.privateRemove : labels.remove)}
+              onPress={() => void vault.remove()}
+            />
           )}
         </>
       )}
@@ -168,7 +274,7 @@ function UnlockForm({ vault }: { vault: ThreadVault }) {
   const creating = phase === "create";
   return (
     <>
-      {creating && <Text>{m(labels.guidance)}</Text>}
+      {creating && <Text>{m(vault.privateMode ? labels.privateGuidance : labels.guidance)}</Text>}
       <SecretTextInput
         editable
         placeholder={m(labels.password)}
@@ -191,7 +297,15 @@ function UnlockForm({ vault }: { vault: ThreadVault }) {
       )}
       <Button
         tone="primary"
-        label={m(creating ? labels.create : saving ? labels.unlockSave : labels.unlock)}
+        label={m(
+          creating
+            ? vault.privateMode
+              ? labels.privateCreate
+              : labels.create
+            : saving
+              ? labels.unlockSave
+              : labels.unlock,
+        )}
         onPress={() => void vault.unlock(password, confirmation)}
       />
     </>

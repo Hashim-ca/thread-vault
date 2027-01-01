@@ -577,6 +577,13 @@ function OpenCommandPaletteContent() {
     }
 
     actions.push({
+      key: "openPrivateThreads",
+      kind: "action",
+      title: m(msg("Private threads")),
+      searchTerms: ["private", "thread", "lock"],
+      run: () => openTabDetail("Chats", "ThreadVault", { private: true }),
+    });
+    actions.push({
       key: "openThreadVault",
       kind: "action",
       title: m(msg("Encrypted copies")),

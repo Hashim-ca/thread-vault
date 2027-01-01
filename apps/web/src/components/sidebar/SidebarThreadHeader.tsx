@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { LockIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -10,6 +10,7 @@ import {
 import { useStore } from "zustand";
 
 import { cn } from "~/lib/utils";
+import { openThreadVault } from "../threadVaultDialogStore";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -94,6 +95,13 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
+        <SidebarHeaderIconButton
+          label={gt`Private threads`}
+          tooltip={gt`Private threads`}
+          onClick={() => openThreadVault("private")}
+        >
+          <LockIcon />
+        </SidebarHeaderIconButton>
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={

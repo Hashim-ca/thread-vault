@@ -1,3 +1,10 @@
+import { bytesToHex } from "@noble/hashes/utils.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import {
+  PrivateThreadTarget,
+  type PrivateTurnInput,
+  type PrivateTurnResult,
+} from "@t3tools/contracts/environmentHttp";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadTranscript } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
@@ -12,6 +19,8 @@ import { turnItemNeedsDetailFetch } from "./work-log/itemDetail.ts";
 const Copy = Schema.Struct({
   title: Schema.String,
   savedAt: Schema.String,
+  target: Schema.optionalKey(PrivateThreadTarget),
+  pending: Schema.optionalKey(Schema.Boolean),
   entries: Schema.Array(
     Schema.Struct({ position: Schema.Number, kind: Schema.String, text: Schema.String }),
   ),
@@ -24,6 +33,35 @@ const header = encoder.encode(version);
 const byteLimit = 32 * 1024 * 1024;
 
 export const vaultMessages = {
+  private: msg("Private threads"),
+  privateHelp: msg(
+    "T3 encrypts history on this device. Each message sends the conversation to the Linux host and provider. Locking leaves project edits, command effects and provider records in place.",
+  ),
+  account: msg("Use this T3 account and your device passphrase to reopen."),
+  privateCreate: msg("Create private vault"),
+  privateGuidance: msg(
+    "Use at least 12 characters. One passphrase opens your private threads on this device.",
+  ),
+  privateSearch: msg("Search private threads"),
+  privateNew: msg("New private thread"),
+  privateBack: msg("All private threads"),
+  privateRemove: msg("Delete private thread"),
+  privateWarning: msg("Permanently delete this private thread from this device?"),
+  privatePrompt: msg("Message privately"),
+  privateSend: msg("Send"),
+  privateRunning: msg("Working… Locking stops waiting for the reply. Edits may still finish."),
+  privateMissing: msg("The last reply was not saved. Check the project before sending again."),
+  privateFailed: msg(
+    "No reply received. Check the Linux host, provider sign-in and connection. Edits may have run.",
+  ),
+  privateRetry: msg("Save reply again"),
+  privateUnsaved: msg(
+    "Reply not saved. Locking will discard it. Check storage and other open windows.",
+  ),
+  privateUnavailable: msg(
+    "Connect to this project with permission to run commands and edit files.",
+  ),
+  privateLimit: msg("This thread is too long to send. Start another private thread."),
   title: msg("Encrypted copies"),
   save: msg("Save encrypted copy"),
   notice: msg(
@@ -116,7 +154,18 @@ function decode(value: string) {
   return new Uint8Array(result.success);
 }
 
-async function openVault(stored: string | null, passphrase: string, crypto: VaultCrypto) {
+export function privateVaultName(accountId: string | null) {
+  return accountId === null
+    ? "private-local"
+    : "private-" + bytesToHex(sha256(encoder.encode(accountId)));
+}
+
+async function openVault(
+  stored: string | null,
+  passphrase: string,
+  crypto: VaultCrypto,
+  scope?: string,
+) {
   if (stored && stored.length > Math.ceil((byteLimit * 4) / 3) + 100)
     throw new Error("Invalid length.");
   const [format, salt, nonce, body, extra] = stored?.split(".", 5) ?? [
@@ -133,7 +182,10 @@ async function openVault(stored: string | null, passphrase: string, crypto: Vaul
   }
   const saltBytes = decode(salt);
   if (saltBytes.length !== 16) throw new Error("Invalid salt.");
-  const key = await crypto.derive(passphrase, saltBytes);
+  const key = await crypto.derive(
+    passphrase,
+    scope ? new Uint8Array([...saltBytes, ...encoder.encode(scope)]) : saltBytes,
+  );
   const copies =
     nonce && body
       ? decodeCopies(new TextDecoder().decode(await key.decrypt(decode(nonce), decode(body))))
@@ -213,11 +265,19 @@ function copyTranscript(transcript: OrchestrationV2ThreadTranscript): Copy {
   };
 }
 
-const readerDefaults = { query: "", limit: 50, confirming: false };
+const readerDefaults = {
+  query: "",
+  limit: 50,
+  confirming: false,
+  prompt: "",
+  running: false,
+  unsaved: false,
+};
 
 interface VaultView extends Readonly<typeof readerDefaults> {
   phase: "loading" | "empty" | "create" | "locked" | "busy" | "open" | "unavailable";
-  error?: keyof typeof vaultMessages;
+  error?: keyof typeof vaultMessages | undefined;
+  target?: PrivateThreadTarget | undefined;
   copies: ReadonlyArray<Copy>;
   selected: number | null;
   saving: boolean;
@@ -235,6 +295,13 @@ export function createThreadVault(
     },
     options: { signal: AbortSignal },
   ) => Promise<AtomCommandResult<OrchestrationV2ThreadTranscript, unknown>>,
+  privateMode?: {
+    accountId: string | null;
+    run: (
+      input: { environmentId: PrivateThreadTarget["environmentId"]; input: PrivateTurnInput },
+      options: { signal: AbortSignal },
+    ) => Promise<AtomCommandResult<PrivateTurnResult, unknown>>;
+  },
 ) {
   const listeners = new Set<() => void>();
   let view: VaultView = {
@@ -272,7 +339,10 @@ export function createThreadVault(
       const result = await storage.read();
       if (signal.aborted) return;
       stored = result;
-      publish({ ...view, phase: stored !== null ? "locked" : view.saving ? "create" : "empty" });
+      publish({
+        ...view,
+        phase: stored !== null ? "locked" : view.saving || privateMode ? "create" : "empty",
+      });
     } catch {
       if (!signal.aborted) publish({ ...view, phase: "unavailable", error: "unavailable" });
     }
@@ -303,11 +373,21 @@ export function createThreadVault(
     });
     let error: keyof typeof vaultMessages = "failed";
     try {
-      const vault = await openVault(stored, passphrase, crypto);
+      const vault = await openVault(
+        stored,
+        passphrase,
+        crypto,
+        privateMode && privateVaultName(privateMode.accountId),
+      );
       if (signal.aborted) return;
       seal = vault.seal;
       let copies = vault.copies;
       const saving = view.saving && source !== null;
+      if (privateMode && stored === null) {
+        error = "writeFailed";
+        await commit([], signal);
+        if (signal.aborted) return;
+      }
       if (saving) {
         error = "fetchFailed";
         const result = await load(
@@ -341,7 +421,7 @@ export function createThreadVault(
     }
   }
   async function remove() {
-    if (view.phase !== "open" || view.selected === null) return;
+    if (view.phase !== "open" || view.selected === null || view.running || view.unsaved) return;
     const { signal } = controller;
     if (!view.confirming) {
       publish({ ...view, confirming: true });
@@ -365,7 +445,111 @@ export function createThreadVault(
       if (!signal.aborted) publish({ ...previous, error: "writeFailed" });
     }
   }
+  async function saveReply() {
+    if (!view.unsaved || view.running) return;
+    const { signal } = controller;
+    publish({ ...view, running: true, error: undefined });
+    try {
+      await commit(view.copies, signal);
+      if (!signal.aborted) publish({ ...view, running: false, unsaved: false });
+    } catch {
+      if (!signal.aborted) publish({ ...view, running: false, error: "privateUnsaved" });
+    }
+  }
+  async function send() {
+    const { target, prompt, selected, copies } = view;
+    if (
+      !privateMode ||
+      !target ||
+      view.phase !== "open" ||
+      view.running ||
+      view.unsaved ||
+      !prompt.trim()
+    )
+      return;
+    const current = selected === null ? undefined : copies[selected];
+    const entries = current?.entries ?? [];
+    if (
+      entries.length > 2_000 ||
+      prompt.length > 64 * 1024 ||
+      entries.reduce((sum, entry) => sum + entry.text.length, prompt.length) > 512 * 1024
+    ) {
+      publish({ ...view, error: "privateLimit" });
+      return;
+    }
+    const { signal } = controller;
+    const next: Copy = {
+      title:
+        current?.title ??
+        prompt
+          .trim()
+          .slice(0, 80)
+          .replace(/\n[\s\S]*/u, ""),
+      target,
+      savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+      entries: [...entries, { position: entries.length, kind: "user_message", text: prompt }],
+      pending: true,
+    };
+    const rest = copies.filter((_, i) => i !== selected);
+    publish({ ...view, running: true, error: undefined, confirming: false });
+    try {
+      await commit([next, ...rest], signal);
+    } catch {
+      if (!signal.aborted) publish({ ...view, running: false, error: "writeFailed" });
+      return;
+    }
+    if (signal.aborted) return;
+    publish({ ...view, ...readerDefaults, copies: [next, ...rest], selected: 0, running: true });
+    try {
+      const result = await privateMode.run(
+        {
+          environmentId: target.environmentId,
+          input: {
+            target,
+            prompt,
+            history: entries.map(({ kind, text }) => ({
+              role:
+                kind === "user_message"
+                  ? "user"
+                  : kind === "assistant_message"
+                    ? "assistant"
+                    : "tool",
+              text,
+            })),
+          },
+        },
+        { signal },
+      );
+      if (signal.aborted) return;
+      if (result._tag !== "Success") {
+        publish({ ...view, running: false, error: "privateFailed" });
+        return;
+      }
+      const completed = {
+        ...next,
+        pending: false,
+        entries: [
+          ...next.entries,
+          ...result.value.map((item, i) => ({ ...item, position: next.entries.length + i })),
+        ],
+      };
+      publish({ ...view, copies: [completed, ...rest], unsaved: true, running: false });
+      await saveReply();
+    } catch {
+      if (!signal.aborted) publish({ ...view, running: false, error: "privateFailed" });
+    }
+  }
   return {
+    privateMode: privateMode !== undefined,
+    compose(target: PrivateThreadTarget) {
+      if (privateMode && view.phase === "open" && !view.running && !view.unsaved)
+        publish({ ...view, ...readerDefaults, target, selected: null, error: undefined });
+    },
+    setPrompt(prompt: string) {
+      if (view.phase === "open" && view.target && !view.running) publish({ ...view, prompt });
+    },
+    send,
+    saveReply,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
@@ -381,13 +565,21 @@ export function createThreadVault(
       publish({ ...view, confirming: false });
     },
     search(query: string) {
-      if (view.phase === "open") publish({ ...view, ...readerDefaults, query });
+      if (view.phase === "open") publish({ ...view, query, limit: 50, confirming: false });
     },
     showMore() {
       publish({ ...view, limit: view.limit + 50 });
     },
     select(selected: number | null) {
-      if (view.phase === "open") publish({ ...view, ...readerDefaults, selected, saved: false });
+      if (view.phase === "open" && !view.running && !view.unsaved)
+        publish({
+          ...view,
+          ...readerDefaults,
+          selected,
+          target: selected === null ? undefined : view.copies[selected]?.target,
+          error: undefined,
+          saved: false,
+        });
     },
   };
 }
@@ -426,10 +618,16 @@ export function vaultPage(view: VaultView) {
     ? query
       ? selected.entries.filter(matches)
       : selected.entries
-    : view.copies.flatMap((copy, index) =>
-        !query || copy.title.toLowerCase().includes(query) || copy.entries.some(matches)
-          ? [{ index, ...copy }]
-          : [],
-      );
-  return { selected, rows: rows.slice(0, limit), more: rows.length > limit };
+    : view.target
+      ? []
+      : view.copies.flatMap((copy, index) =>
+          !query || copy.title.toLowerCase().includes(query) || copy.entries.some(matches)
+            ? [{ index, ...copy }]
+            : [],
+        );
+  return {
+    selected,
+    rows: selected?.target ? rows.slice(-limit) : rows.slice(0, limit),
+    more: rows.length > limit,
+  };
 }

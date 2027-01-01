@@ -152,6 +152,14 @@ export function sessionHasLegacyPermissions(session: SessionGrantInput): boolean
   );
 }
 
+export const PrivateTurnScopes = [
+  AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+] as const;
+
 // Shell and full-access agent scopes already confer access and relay authority.
 export const AuthStandardClientScopes = [
   AuthOrchestrationReadScope,

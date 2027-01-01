@@ -1,7 +1,10 @@
 import type { VaultStorage } from "@t3tools/client-runtime/thread-vault";
 
 // Compare and replace in one transaction so another tab cannot silently lose a copy.
-function accessVault(write?: { expected: string | null; value: string }): Promise<string | null> {
+function accessVault(
+  name: string,
+  write?: { expected: string | null; value: string },
+): Promise<string | null> {
   return new Promise((resolve, reject) => {
     if (!globalThis.crypto?.subtle) throw new Error("Secure context required.");
     const request = indexedDB.open("t3-thread-vault", 1);
@@ -17,7 +20,7 @@ function accessVault(write?: { expected: string | null; value: string }): Promis
       const transaction = db.transaction("vault", write ? "readwrite" : "readonly");
       db.close();
       const store = transaction.objectStore("vault");
-      const read = store.get("copies");
+      const read = store.get(name);
       let stored: string | null = null;
       read.onsuccess = () => {
         const value: unknown = read.result;
@@ -28,7 +31,7 @@ function accessVault(write?: { expected: string | null; value: string }): Promis
         stored = value ?? null;
         if (write) {
           if (stored !== write.expected) transaction.abort();
-          else store.put(write.value, "copies");
+          else store.put(write.value, name);
         }
       };
       transaction.onabort = () => reject(transaction.error ?? new Error("Vault changed."));
@@ -37,9 +40,12 @@ function accessVault(write?: { expected: string | null; value: string }): Promis
   });
 }
 
-export const threadVaultStorage: VaultStorage = {
-  read: () => accessVault(),
-  async replace(expected, value) {
-    await accessVault({ expected, value });
-  },
-};
+export function vaultStorage(name: string): VaultStorage {
+  return {
+    read: () => accessVault(name),
+    async replace(expected, value) {
+      await accessVault(name, { expected, value });
+    },
+  };
+}
+export const threadVaultStorage = vaultStorage("copies");

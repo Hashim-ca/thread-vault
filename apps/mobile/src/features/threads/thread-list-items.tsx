@@ -611,6 +611,7 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
   readonly onNewThreadInProject?: ((project: EnvironmentProject) => void) | undefined;
 }) {
   const gt = useGT();
+  const navigation = useNavigation();
   const { scope, targetProject, onNewThreadInProject } = props;
   const project = scope.representative;
   const sidebarPane = props.pane === "sidebar";
@@ -663,6 +664,14 @@ const ThreadListProjectFolderHeader = memo(function ThreadListProjectFolderHeade
             {props.hiddenCount}
           </Text>
         ) : null}
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Private threads`}
+        className="h-10 w-8 items-center justify-center"
+        onPress={() => navigation.navigate("ThreadVault", { private: true })}
+      >
+        <SymbolView name="lock" size={14} tintColorClassName={mutedTint} type="monochrome" />
       </Pressable>
       {targetProject && onNewThreadInProject ? (
         <Pressable

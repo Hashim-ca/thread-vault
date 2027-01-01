@@ -309,7 +309,12 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="ThreadVault"
         component={ThreadVaultScreen}
-        options={{ title: m(msg("Encrypted copies")) }}
+        options={({ route }) => ({
+          title:
+            route.params && "private" in route.params
+              ? m(msg("Private threads"))
+              : m(msg("Encrypted copies")),
+        })}
       />
       <DetailStack.Screen
         name="ThreadGuestShare"

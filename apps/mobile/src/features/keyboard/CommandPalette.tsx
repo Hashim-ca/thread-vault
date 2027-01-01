@@ -488,6 +488,13 @@ export function CommandPalette(props: {
       });
     }
     actions.push({
+      key: "openPrivateThreads",
+      kind: "action",
+      title: gt`Private threads`,
+      searchTerms: ["private", "thread", "lock"],
+      run: () => navigation.navigate("ThreadVault", { private: true }),
+    });
+    actions.push({
       key: "openThreadVault",
       kind: "action",
       title: gt`Encrypted copies`,

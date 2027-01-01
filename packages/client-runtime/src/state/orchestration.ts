@@ -1,6 +1,7 @@
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PrivateTurnInput } from "@t3tools/contracts/environmentHttp";
 import type { OrchestrationGetTurnDiffResult } from "@t3tools/contracts/checkpointDiff";
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -46,6 +47,11 @@ import {
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import type { EnvironmentShellState } from "./shell.ts";
+import { createCommandPermissions } from "./commandPermissions.ts";
+import {
+  executeConnectedEnvironmentHttpRequest,
+  withOrchestrationProtocolHeader,
+} from "./environmentHttpAuth.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
 
 const loadThreadLinkMetadata = Effect.fn("orchestration.loadThreadLinkMetadata")(function* (
@@ -142,6 +148,7 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     staleTimeMs: Number.POSITIVE_INFINITY,
     idleTtlMs: 5 * 60_000,
   });
+  const privatePermissions = createCommandPermissions(runtime, "orchestration.privateTurn");
   const refreshThreadLookup = ({
     environmentId,
     input,
@@ -177,6 +184,28 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
       refreshTrigger: refreshThreadLookup,
       execute: lookUpThreads,
+    }),
+    privateTurnPermissionAtom: privatePermissions.permissionAtom,
+    privateTurn: createEnvironmentCommand(runtime, {
+      label: "environment-data:orchestration:private-turn",
+      execute: (input: PrivateTurnInput, registry, environmentId) =>
+        privatePermissions.authorize(registry, environmentId).pipe(
+          Effect.andThen(() =>
+            executeConnectedEnvironmentHttpRequest({
+              group: "orchestration",
+              method: "POST",
+              url: (urls) => urls.privateTurn(),
+              requireSecureTransport: true,
+              requestInit: { redirect: "error", cache: "no-store" },
+              timeoutMs: 250_000,
+              request: ({ client, headers }) =>
+                client.privateTurn({
+                  headers: withOrchestrationProtocolHeader(headers),
+                  payload: input,
+                }),
+            }),
+          ),
+        ),
     }),
     threadTranscript: createEnvironmentCommand(runtime, {
       label: "environment-data:orchestration:thread-transcript",

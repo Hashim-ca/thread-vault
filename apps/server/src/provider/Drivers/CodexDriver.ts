@@ -21,6 +21,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
+import { makePrivateTurn } from "../PrivateTurn.ts";
 import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneration.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -605,6 +606,16 @@ export const CodexDriver: ProviderDriver<
       beforeUpdate: codexHelper.invalidateAll,
       orchestrationAdapter,
       textGeneration,
+      ...(!config.launchArgs.trim()
+        ? {
+            privateTurn: yield* makePrivateTurn({
+              provider: "codex",
+              binary: effectiveConfig.binaryPath,
+              credentials: accountKey,
+              environment: processEnv,
+            }),
+          }
+        : {}),
       investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),

@@ -18,6 +18,23 @@ export function mobileVaultCrypto(random: VaultCrypto["random"]): VaultCrypto {
   };
 }
 
+export function mobileVaultFiles(
+  read: (file: string) => Promise<string | null>,
+  write: (file: string, value: string) => Promise<void>,
+) {
+  const stores = new Map<string, VaultStorage>();
+  return (file: string) => {
+    const current = stores.get(file);
+    if (current) return current;
+    const storage = mobileVaultStorage(
+      () => read(file),
+      (value) => write(file, value),
+    );
+    stores.set(file, storage);
+    return storage;
+  };
+}
+
 // The app's documents directory has one process, but two screens can race a save.
 export function mobileVaultStorage(
   read: VaultStorage["read"],

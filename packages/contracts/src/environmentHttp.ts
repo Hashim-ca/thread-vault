@@ -72,6 +72,8 @@ import {
 } from "./environment.ts";
 import {
   DpopFailureReason,
+  EnvironmentId,
+  ProjectId,
   AuthSessionId,
   ForwardCompatibleOptional,
   ThreadId,
@@ -145,6 +147,8 @@ export const EnvironmentRequestInvalidReason = Schema.Literals([
   "invalid_command",
   "project_not_empty",
   "invalid_history_cursor",
+  "private_turn_unavailable",
+  "private_turn_failed",
   "thread_transcript_too_large",
   "invalid_audio",
   "speech_unavailable",
@@ -749,6 +753,39 @@ const EnvironmentOrchestrationThreadHistoryErrors = [
   EnvironmentInternalError,
 ] as const;
 
+export const PrivateThreadTarget = Schema.Struct({
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  workspaceRoot: Schema.NonEmptyString,
+  provider: Schema.Literals(["codex", "claudeAgent"]),
+});
+export type PrivateThreadTarget = typeof PrivateThreadTarget.Type;
+
+export const PrivateTurnInput = Schema.Struct({
+  target: PrivateThreadTarget,
+  prompt: Schema.NonEmptyString.check(Schema.isMaxLength(64 * 1024)),
+  history: Schema.Array(
+    Schema.Struct({
+      role: Schema.Literals(["user", "assistant", "tool"]),
+      text: Schema.String,
+    }),
+  ).check(Schema.isMaxLength(2_000)),
+});
+export type PrivateTurnInput = typeof PrivateTurnInput.Type;
+
+export const PrivateTurnResult = Schema.Array(
+  Schema.Struct({
+    kind: Schema.Literals([
+      "assistant_message",
+      "command_execution",
+      "file_change",
+      "dynamic_tool",
+    ]),
+    text: Schema.String,
+  }),
+).check(Schema.isMinLength(1));
+export type PrivateTurnResult = typeof PrivateTurnResult.Type;
+
 class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
   .add(
     HttpApiEndpoint.get("shellSnapshot", "/api/orchestration/shell", {
@@ -764,6 +801,18 @@ class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
       params: EnvironmentOrchestrationThreadSnapshotParams,
       success: OrchestrationV2ThreadDetailSnapshot,
       error: EnvironmentOrchestrationThreadSnapshotErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("privateTurn", "/api/orchestration/private-turn", {
+      headers: OrchestrationProtocolHeaders,
+      payload: PrivateTurnInput,
+      success: PrivateTurnResult,
+      error: [
+        EnvironmentRequestInvalidError,
+        EnvironmentScopeRequiredError,
+        EnvironmentInternalError,
+      ],
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
