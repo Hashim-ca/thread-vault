@@ -50,6 +50,11 @@
         "sign-macos.ts",
         "prepare-server-compile-cache.cjs",
         "smoke-desktop-app.ts",
+        // Standalone commands and the browser entry bundled by build-reader.
+        "thread-vault/build-reader.ts",
+        "thread-vault/export.ts",
+        "thread-vault/reader.ts",
+        "thread-vault/send.ts",
         "verify-windows-desktop-artifact.ts",
       ],
       // The `t3` npm package's files: copied into the package, never imported.
