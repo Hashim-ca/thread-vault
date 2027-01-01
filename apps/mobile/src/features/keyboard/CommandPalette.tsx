@@ -487,6 +487,13 @@ export function CommandPalette(props: {
         },
       });
     }
+    actions.push({
+      key: "openPrivateThreads",
+      kind: "action",
+      title: gt`Private threads`,
+      searchTerms: ["private", "thread", "lock"],
+      run: () => navigation.navigate("ThreadVault"),
+    });
     if (activeThreadRef) {
       const threadActions = [
         ["files", gt`Go to file`, ["open", "files", "browse", "search"]],

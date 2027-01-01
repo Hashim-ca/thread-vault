@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./thread-vault": "./src/threadVault.ts",
+    "./thread-vault/mobile": "./src/threadVaultMobile.ts",
     "./thread-message-jump": "./src/threadMessageJump.ts",
     "./html-render-citation": "./src/htmlRenderCitation.ts",
     "./access-matrix": "./src/accessMatrix.ts",
@@ -355,6 +357,8 @@
     "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts"
   },
   "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/hashes": "catalog:",
     "@pierre/diffs": "catalog:",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",

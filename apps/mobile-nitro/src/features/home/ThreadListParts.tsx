@@ -426,6 +426,7 @@ export function ProjectFolderHeader(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const project = props.scope.representative;
   const sidebarPane = props.sidebarPane === true;
   const titleColor = sidebarPane ? theme.drawerForeground : theme.foreground;
@@ -481,6 +482,13 @@ export function ProjectFolderHeader(props: {
             {String(props.hiddenCount)}
           </Text>
         ) : null}
+      </Pressable>
+      <Pressable
+        accessibilityTitle={m(msg("Private threads"))}
+        onPress={() => navigation.push("ThreadVault")}
+        layout={{ width: 32, height: 40, alignItems: "center", justifyContent: "center" }}
+      >
+        <Icon name="lock" size={14} color={mutedColor} />
       </Pressable>
       {props.onNewThread === undefined ? null : (
         <Pressable

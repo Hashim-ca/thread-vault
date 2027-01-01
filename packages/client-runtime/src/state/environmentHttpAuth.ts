@@ -1,3 +1,4 @@
+import { isLoopbackHost } from "@t3tools/shared/preview";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import * as Effect from "effect/Effect";
@@ -183,6 +184,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
   readonly timeoutMs: number;
   /** Extra fetch options, such as refusing redirects for credentialed audio uploads. */
   readonly requestInit?: RequestInit;
+  readonly requireSecureTransport?: boolean;
   readonly group: Group;
   readonly request: (input: {
     readonly client: Effect.Success<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>>;
@@ -278,6 +280,18 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
       }
 
       const requestUrl = requestUrlFor(httpBaseUrl);
+      if (input.requireSecureTransport) {
+        const url = new URL(requestUrl);
+        if (
+          url.protocol !== "https:" &&
+          !(url.protocol === "http:" && isLoopbackHost(url.hostname))
+        ) {
+          return yield* new RemoteEnvironmentAuthFetchError({
+            ...translatableMessage(msg("Could not authorize the environment request.")),
+            cause: "insecure_transport",
+          });
+        }
+      }
       const client = yield* makeEnvironmentHttpApiGroupClient(httpBaseUrl, input.group);
       const headers = yield* buildEnvironmentAuthHeaders(
         authorization,

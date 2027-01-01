@@ -56,6 +56,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -191,6 +192,7 @@ const serveOrchestrationHttp = (
     });
     const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
       Layer.provide(OrchestrationHttp.layer),
+      Layer.provide(ProviderInstanceRegistry.layerEmpty),
       Layer.provide(
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(environmentId),
@@ -250,6 +252,27 @@ const serveOrchestrationHttp = (
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
     return { services, eventSink, handler };
   });
+
+it.effect("denies a private turn to read-only clients without reflecting the transcript", () =>
+  Effect.gen(function* () {
+    const { handler } = yield* serveOrchestrationHttp(() => true);
+    const response = yield* Effect.promise(() =>
+      handler(
+        new Request("http://localhost/api/orchestration/private-turn", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+          },
+          body: '{"target":{"environmentId":"test","projectId":"orchard","workspaceRoot":"/example","provider":"codex"},"prompt":"orchard request","history":[]}',
+        }),
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(yield* Effect.promise(() => response.text())).not.toContain("orchard request");
+  }),
+);
 
 it.effect("exports full history with size, scope, and missing-thread checks", () =>
   Effect.gen(function* () {

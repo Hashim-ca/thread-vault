@@ -5,6 +5,7 @@ import type {
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
 } from "@t3tools/contracts/acpRegistry";
+import type { PrivateTurnInput, PrivateTurnResult } from "@t3tools/contracts/environmentHttp";
 import type {
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
@@ -81,6 +82,10 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  /** One isolated turn. No provider session or orchestration events may outlive the request. */
+  readonly privateTurn?: (
+    input: PrivateTurnInput,
+  ) => Effect.Effect<PrivateTurnResult, "private_turn_unavailable" | "private_turn_failed">;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;

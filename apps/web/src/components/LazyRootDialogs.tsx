@@ -2,8 +2,20 @@ import { useAtomValue } from "@effect/atom-react";
 import { lazy, Suspense, useEffect } from "react";
 
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
+import { threadVaultOpenAtom } from "./threadVaultDialogStore";
 import { DialogWindow } from "./DialogWindow";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
+
+const LazyThreadVaultDialog = lazy(() => import("./ThreadVaultDialog"));
+
+export function ThreadVaultDialogHost() {
+  if (!useAtomValue(threadVaultOpenAtom)) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyThreadVaultDialog />
+    </Suspense>
+  );
+}
 
 const LazyCustomSnoozeDialog = lazy(() =>
   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
