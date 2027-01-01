@@ -1,132 +1,49 @@
-import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadTranscript } from "@t3tools/contracts/orchestrationV2";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Base64 from "effect/encoding/Base64";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
-import { v2MessageRow, v2Now, v2ThreadId } from "./state/orchestrationV2TestFixtures.ts";
-import { createThreadVault, vaultPage, webVaultCrypto, type VaultStorage } from "./threadVault.ts";
-import { mobileVaultCrypto, mobileVaultStorage } from "./threadVaultMobile.ts";
+import { createThreadVault, vaultPage, webVaultCrypto } from "./threadVault.ts";
+import { mobileVaultCrypto, mobileVaultFiles } from "./threadVaultMobile.ts";
 
-const source = { environmentId: EnvironmentId.make("orchard"), threadId: v2ThreadId };
 const passphrase = "eight red poires fraîches";
-const first = v2MessageRow("inherited canary", 0);
-if (first.item.type !== "user_message") throw new Error("Expected a message fixture.");
-const transcript: OrchestrationV2ThreadTranscript = {
-  threadId: v2ThreadId,
-  updatedAt: v2Now,
-  title: "Orchard inventory",
-  items: [
-    { ...first, visibility: "inherited", sourceThreadId: ThreadId.make("parent") },
-    ...Array.from({ length: 200 }, (_, index) => ({
-      ...v2MessageRow("apple " + index, index + 1),
-      position: index + 1,
-    })),
-    {
-      ...first,
-      position: 201,
-      item: {
-        ...first.item,
-        type: "command_execution",
-        input: "count pears",
-        output: "tool canary",
-        exitCode: 0,
-      },
-    },
-    {
-      ...first,
-      position: 202,
-      item: {
-        ...first.item,
-        type: "assistant_message",
-        messageId: MessageId.make("reply"),
-        text: "response canary",
-        streaming: false,
-      },
-    },
-  ],
-};
+const target = {
+  environmentId: EnvironmentId.make("orchard"),
+  projectId: ProjectId.make("orchard-project"),
+  workspaceRoot: "/synthetic/trees",
+  provider: "codex",
+} as const;
+const reply = AsyncResult.success([
+  { kind: "command_execution", text: "synthetic tool output" },
+  { kind: "assistant_message", text: "seven pears" },
+] as const);
+const privateRun = () => vi.fn(async () => reply);
 
 function memory(initial: string | null = null) {
   let stored = initial;
-  return mobileVaultStorage(
+  return mobileVaultFiles(
     async () => stored,
-    async (value) => {
+    async (_, value) => {
       stored = value;
     },
-  );
+  )("private-local.enc");
 }
 
-async function save(storage: VaultStorage, data = transcript) {
-  const vault = createThreadVault(storage, webVaultCrypto, source, async () =>
-    AsyncResult.success(data),
-  );
-  await vault.start();
-  await vault.unlock(passphrase, passphrase);
-  return vault;
-}
-
-it("saves the complete projected conversation, searches offline and locks without retaining a preview", async () => {
+it("never sends or overwrites data on a wrong password or tampered vault", async () => {
   const storage = memory();
-  const vault = await save(storage);
-  expect(vault.read()).toMatchObject({ phase: "open", saved: true });
-  expect(vaultPage(vault.read()).more).toBe(true);
-  expect(vaultPage(vault.read()).rows[0]).toMatchObject({ text: "inherited canary" });
-  vault.showMore();
-  expect(vaultPage(vault.read()).rows).toHaveLength(100);
-  vault.search("TOOL CANARY");
-  expect(vaultPage(vault.read()).rows).toEqual([
-    { kind: "command_execution", position: 201, text: "count pears\ntool canary\nexit 0" },
-  ]);
-  vault.lock();
-  expect(vault.read()).toMatchObject({ copies: [], selected: null, query: "", saved: false });
-  const encrypted = await storage.read();
-  expect(encrypted).toMatch(/^T3VAULT1\./);
-  for (const secret of [
-    passphrase,
-    transcript.title,
-    "inherited canary",
-    "tool canary",
-    "response canary",
-    "count pears",
-  ]) {
-    expect(encrypted).not.toContain(secret);
-  }
-  const offline = vi.fn(async () => AsyncResult.success(transcript));
-  const reader = createThreadVault(
-    storage,
-    mobileVaultCrypto(webVaultCrypto.random),
-    null,
-    offline,
-  );
-  await reader.start();
-  expect(reader.read()).toMatchObject({ phase: "locked", copies: [] });
-  await reader.unlock(passphrase, "");
-  expect(reader.read().copies[0]?.entries).toHaveLength(203);
-  for (const query of ["orchard", "Response CANARY", "tool canary", "apple 199"]) {
-    reader.search(query);
-    expect(vaultPage(reader.read()).rows).toHaveLength(1);
-  }
-  reader.select(0);
-  await reader.remove();
-  expect(await storage.read()).toBe(encrypted);
-  reader.cancelRemoval();
-  await reader.remove();
-  await reader.remove();
-  expect(reader.read().copies).toEqual([]);
-  expect(offline).not.toHaveBeenCalled();
-  const reopened = await save(storage);
-  expect(reopened.read().copies).toHaveLength(1);
-});
-
-it("authenticates before requesting a transcript and never overwrites a rejected vault", async () => {
-  const storage = memory();
-  await save(storage);
+  const run = privateRun();
+  const original = createThreadVault(storage, webVaultCrypto, null, run);
+  await original.start();
+  await original.unlock("short", "short");
+  expect(original.read().error).toBe("invalid");
+  await original.unlock(passphrase, "mismatch");
+  expect(await storage.read()).toBeNull();
+  await original.unlock(passphrase, passphrase);
+  original.lock();
   const value = await storage.read();
   if (value === null) throw new Error("No vault saved.");
   const [version, salt, iv, body] = value.split(".");
   const flip = (text: string) => (text.startsWith("A") ? "B" : "A") + text.slice(1);
-  const load = vi.fn(async () => AsyncResult.success(transcript));
   for (const [stored, password] of [
     [value, "wrong password"],
     ["", passphrase],
@@ -138,19 +55,22 @@ it("authenticates before requesting a transcript and never overwrites a rejected
     [value + ".extra", passphrase],
   ] as const) {
     const copy = memory(stored);
-    const vault = createThreadVault(copy, webVaultCrypto, source, load);
+    const vault = createThreadVault(copy, webVaultCrypto, null, run);
     await vault.start();
     await vault.unlock(password, "");
-    expect(vault.read()).toMatchObject({ phase: "locked", error: "failed", copies: [] });
+    expect(vault.read()).toMatchObject({ phase: "locked", error: "failed", threads: [] });
     expect(await copy.read()).toBe(stored);
   }
-  expect(load).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 it("rejects malformed authenticated content", async () => {
   const salt = webVaultCrypto.random(16);
   const iv = webVaultCrypto.random(12);
-  const key = await webVaultCrypto.derive(passphrase, salt);
+  const key = await webVaultCrypto.derive(
+    passphrase,
+    new Uint8Array([...salt, ...new TextEncoder().encode("private-local")]),
+  );
   const body = await key.encrypt(
     iv,
     new TextEncoder().encode('[{"title":"canary","entries":null}]'),
@@ -158,104 +78,16 @@ it("rejects malformed authenticated content", async () => {
   const storage = memory(
     ["T3VAULT1", Base64.encode(salt), Base64.encode(iv), Base64.encode(body)].join("."),
   );
-  const vault = await save(storage);
-  expect(vault.read()).toMatchObject({ phase: "locked", error: "failed", copies: [] });
-});
-
-it("does not initialize from an empty, different or incomplete transcript", async () => {
-  const storage = memory();
-  for (const data of [
-    { ...transcript, items: [] },
-    { ...transcript, threadId: ThreadId.make("wrong") },
-    { ...transcript, items: [{ ...first, item: { ...first.item, textOmitted: true as const } }] },
-  ]) {
-    const vault = await save(storage, data);
-    expect(vault.read()).toMatchObject({ phase: "create", error: "fetchFailed" });
-    expect(await storage.read()).toBeNull();
-  }
-});
-
-it("cancels a pending save when locked, even if the transport replies later", async () => {
-  const storage = memory();
-  const started = Promise.withResolvers<AbortSignal>();
-  const loaded = Promise.withResolvers<void>();
-  const vault = createThreadVault(storage, webVaultCrypto, source, async (input, { signal }) => {
-    expect(input).toEqual({ environmentId: source.environmentId, input: { threadId: v2ThreadId } });
-    started.resolve(signal);
-    await loaded.promise;
-    return AsyncResult.success(transcript);
-  });
+  const vault = createThreadVault(storage, webVaultCrypto, null, privateRun());
   await vault.start();
-  await vault.unlock("short", "short");
-  expect(vault.read().error).toBe("invalid");
-  await vault.unlock(passphrase, "mismatch");
-  expect(vault.read().error).toBe("invalid");
-  const pending = vault.unlock(passphrase, passphrase);
-  const signal = await started.promise;
-  vault.lock();
-  expect(signal.aborted).toBe(true);
-  loaded.resolve();
-  await pending;
-  expect(vault.read().copies).toEqual([]);
-  expect(await storage.read()).toBeNull();
+  await vault.unlock(passphrase, "");
+  expect(vault.read()).toMatchObject({ phase: "locked", error: "failed", threads: [] });
 });
-
-it("keeps previous copies on an oversized save, failed write or stale deletion", async () => {
-  const storage = memory();
-  const stale = await save(storage);
-  const before = await storage.read();
-  const full = await save(storage, {
-    ...transcript,
-    items: [v2MessageRow("x".repeat(32 * 1024 * 1024), 0)],
-  });
-  expect(full.read().error).toBe("full");
-  expect(await storage.read()).toBe(before);
-  const failed = await save({
-    read: storage.read,
-    replace: async () => {
-      throw new Error("quota");
-    },
-  });
-  expect(failed.read().error).toBe("writeFailed");
-  const latest = await save(storage, { ...transcript, title: "Second" });
-  expect(latest.read().copies.map((copy) => copy.title)).toEqual(["Second", transcript.title]);
-  const after = await storage.read();
-  await stale.remove();
-  await stale.remove();
-  expect(stale.read().error).toBe("writeFailed");
-  expect(await storage.read()).toBe(after);
-});
-
-const target = {
-  environmentId: source.environmentId,
-  projectId: ProjectId.make("orchard-project"),
-  workspaceRoot: "/synthetic/trees",
-  provider: "codex",
-} as const;
-const reply = AsyncResult.success([
-  { kind: "command_execution", text: "synthetic tool output" },
-  { kind: "assistant_message", text: "seven pears" },
-] as const);
-const privateRun = () => vi.fn(async () => reply);
-
-function privateVault(
-  storage: VaultStorage,
-  run = privateRun(),
-  accountId: string | null = "account-a",
-) {
-  return createThreadVault(
-    storage,
-    webVaultCrypto,
-    null,
-    async () => AsyncResult.success(transcript),
-    { accountId, run },
-  );
-}
 
 it("binds live turns to the original account and restores context only on a new send", async () => {
   const storage = memory();
   const run = privateRun();
-  const vault = privateVault(storage, run);
+  const vault = createThreadVault(storage, webVaultCrypto, "account-a", run);
   await vault.start();
   await vault.unlock(passphrase, passphrase);
   vault.compose(target);
@@ -283,10 +115,10 @@ it("binds live turns to the original account and restores context only on a new 
   vault.lock();
   expect(JSON.stringify(vault.read())).not.toMatch(/pears|synthetic|orchard/);
   for (const accountId of [null, "account-b"]) {
-    const other = privateVault(storage, run, accountId);
+    const other = createThreadVault(storage, webVaultCrypto, accountId, run);
     await other.start();
     await other.unlock(passphrase, "");
-    expect(other.read()).toMatchObject({ phase: "locked", error: "failed", copies: [] });
+    expect(other.read()).toMatchObject({ phase: "locked", error: "failed", threads: [] });
   }
   await vault.start();
   await vault.unlock(passphrase, "");
@@ -311,15 +143,15 @@ it("binds live turns to the original account and restores context only on a new 
     },
     expect.anything(),
   );
-  expect(vault.read().copies).toHaveLength(1);
-  expect(vault.read().copies[0]?.entries).toHaveLength(6);
+  expect(vault.read().threads).toHaveLength(1);
+  expect(vault.read().threads[0]?.entries).toHaveLength(6);
 });
 
 it("requires a durable encrypted prompt before dispatch and retries reply writes without rerunning tools", async () => {
   const storage = memory();
   const write = vi.spyOn(storage, "replace");
   const run = privateRun();
-  const vault = privateVault(storage, run);
+  const vault = createThreadVault(storage, webVaultCrypto, "account-a", run);
   await vault.start();
   await vault.unlock(passphrase, passphrase);
   vault.compose(target);
@@ -333,7 +165,12 @@ it("requires a durable encrypted prompt before dispatch and retries reply writes
     return reply;
   });
   await vault.send();
-  expect(vault.read()).toMatchObject({ error: "privateUnsaved", unsaved: true });
+  expect(vault.read()).toMatchObject({ error: "unsaved", unsaved: true });
+  expect(vaultPage(vault.read(), true, "connected")).toMatchObject({
+    showRetry: true,
+    showPrompt: false,
+    canLeave: false,
+  });
   expect(vaultPage(vault.read()).rows).toHaveLength(3);
   await vault.saveReply();
   vault.lock();
@@ -348,31 +185,94 @@ it("cancels an in-flight request and rejects its late reply even after unlocking
   const started = Promise.withResolvers<AbortSignal>();
   const response = Promise.withResolvers<typeof reply>();
   const storage = memory();
-  const vault = createThreadVault(
-    storage,
-    webVaultCrypto,
-    null,
-    async () => AsyncResult.success(transcript),
-    {
-      accountId: null,
-      run: (_, { signal }) => {
-        started.resolve(signal);
-        return response.promise;
-      },
-    },
-  );
+  const vault = createThreadVault(storage, webVaultCrypto, null, (_, { signal }) => {
+    started.resolve(signal);
+    return response.promise;
+  });
   await vault.start();
   await vault.unlock(passphrase, passphrase);
   vault.compose(target);
   vault.setPrompt("Count");
   const send = vault.send();
   const signal = await started.promise;
+  expect(vaultPage(vault.read(), true, "connected")).toMatchObject({
+    showPrompt: false,
+    canLeave: false,
+  });
   vault.lock();
   expect(signal.aborted).toBe(true);
   await vault.start();
   await vault.unlock(passphrase, "");
   response.resolve(reply);
   await send;
-  expect(vault.read().copies).toMatchObject([{ pending: true, entries: [{ text: "Count" }] }]);
+  vault.select(0);
+  expect(vaultPage(vault.read(), true, "connected")).toMatchObject({
+    showPrompt: true,
+    notice: expect.anything(),
+  });
+  expect(vaultPage(vault.read(), false, "connected").showPrompt).toBe(false);
+  expect(vaultPage(vault.read(), true, "reconnecting").showPrompt).toBe(false);
+  expect(vault.read().threads).toMatchObject([{ pending: true, entries: [{ text: "Count" }] }]);
   expect(JSON.stringify(vault.read())).not.toContain("pears");
+});
+it("searches beyond the visible page offline on mobile and refuses writes from a stale window", async () => {
+  const storage = memory();
+  const run = vi.fn(async () =>
+    AsyncResult.success([
+      ...Array.from({ length: 201 }, (_, i) => ({
+        kind: "dynamic_tool" as const,
+        text: "tool number " + i,
+      })),
+      { kind: "assistant_message" as const, text: "complete" },
+    ]),
+  );
+  const writer = createThreadVault(storage, webVaultCrypto, null, run);
+  await writer.start();
+  await writer.unlock(passphrase, passphrase);
+  writer.compose(target);
+  writer.setPrompt("Orchard");
+  await writer.send();
+  const reader = createThreadVault(storage, mobileVaultCrypto(webVaultCrypto.random), null, run);
+  await reader.start();
+  await reader.unlock(passphrase, "");
+  reader.select(0);
+  expect(vaultPage(reader.read()).rows.at(-1)).toMatchObject({ text: "complete" });
+  expect(vaultPage(reader.read()).rows).toHaveLength(50);
+  reader.showMore();
+  expect(vaultPage(reader.read()).rows).toHaveLength(100);
+  reader.search("TOOL NUMBER 0");
+  expect(vaultPage(reader.read()).rows).toMatchObject([{ text: "tool number 0" }]);
+  const before = await storage.read();
+  await reader.remove();
+  reader.cancelRemoval();
+  expect(await storage.read()).toEqual(before);
+  await reader.remove();
+  await reader.remove();
+  expect(reader.read().threads).toEqual([]);
+  const after = await storage.read();
+  expect(after).not.toEqual(before);
+  writer.setPrompt("This prompt must not run");
+  await writer.send();
+  expect(writer.read().error).toBe("writeFailed");
+  expect(await storage.read()).toEqual(after);
+  expect(run).toHaveBeenCalledTimes(1);
+});
+it("preserves readable context when history has grown too long to send", async () => {
+  const run = vi.fn(async () =>
+    AsyncResult.success([{ kind: "assistant_message" as const, text: "x".repeat(512 * 1024) }]),
+  );
+  const storage = memory();
+  const vault = createThreadVault(storage, webVaultCrypto, null, run);
+  await vault.start();
+  await vault.unlock(passphrase, passphrase);
+  vault.compose(target);
+  vault.setPrompt("First");
+  await vault.send();
+  const before = await storage.read();
+  vault.setPrompt("Next");
+  await vault.send();
+  expect(vault.read().error).toBe("limit");
+  expect(vaultPage(vault.read()).rows).toHaveLength(2);
+  expect(await storage.read()).toEqual(before);
+  expect(run).toHaveBeenCalledTimes(1);
 });

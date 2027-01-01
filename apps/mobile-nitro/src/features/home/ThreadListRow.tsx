@@ -1407,12 +1407,6 @@ function ThreadListRowView(props: ThreadRowData) {
       case "mark-unread":
         Actions.markThreadUnread(thread);
         return;
-      case "save-encrypted-copy":
-        navigation.push("ThreadVault", {
-          environmentId: thread.environmentId,
-          threadId: thread.id,
-        });
-        return;
       case "share-guest":
         navigation.push("ThreadGuestShare", {
           environmentId: thread.environmentId,
@@ -2196,7 +2190,6 @@ function threadRowMenu(input: {
       : []),
   ];
   const copy: RowMenuAction[] = [
-    { id: "save-encrypted-copy", title: m(msg("Save encrypted copy")), image: "lock" },
     { id: "copy-thread", title: m(msg("Copy thread")), image: "text.bubble" },
     { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
   ];

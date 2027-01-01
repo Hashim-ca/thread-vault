@@ -1738,15 +1738,7 @@ function OpenCommandPaletteDialog(props: {
     searchTerms: ["private", "lock", "thread", "vault"],
     title: gt`Private threads`,
     icon: <LockIcon className={ITEM_ICON_CLASS} />,
-    run: async () => openThreadVault("private"),
-  });
-  actionItems.push({
-    kind: "action",
-    value: "action:open-thread-vault",
-    searchTerms: ["archive", "private", "vault", "encrypted", "copies"],
-    title: gt`Encrypted copies`,
-    icon: <LockIcon className={ITEM_ICON_CLASS} />,
-    run: async () => openThreadVault(null),
+    run: async () => openThreadVault(),
   });
 
   if (activeThreadReferenceCopyTarget !== null) {

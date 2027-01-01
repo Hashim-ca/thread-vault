@@ -188,7 +188,6 @@ import {
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
-import { openThreadVault } from "./threadVaultDialogStore";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
@@ -3628,9 +3627,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "rename":
             startThreadRename(threadRef, thread.title);
-            return;
-          case "save-encrypted-copy":
-            openThreadVault(threadRef);
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);

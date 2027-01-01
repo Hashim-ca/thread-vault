@@ -1,6 +1,6 @@
 # Private threads
 
-Use the lock beside **New thread** or choose **Private threads** in the command palette **before writing the first message**. Create a passphrase, then choose a project and Codex or Claude Code. Check the host and working folder before sending. This mode runs against the registered project root. It can change project files without an extra confirmation.
+Use the lock beside **New thread** or choose **Private threads** in the command palette **before writing the first message**. Create a passphrase, then choose a project and Codex or Claude Code. Existing chats remain unchanged and visible. Check the host and working folder before sending. This mode runs against the registered project root. It can change project files without an extra confirmation.
 
 **What locking protects.** T3 saves the title, messages and tool activity in an encrypted vault on this device. Private turns bypass T3's normal thread database, search index, notifications, draft store and provider resume history. While locked, the sidebar shows only a generic lock. Titles and search results appear only in the unlocked reader. Closing the reader, hiding the tab or backgrounding the app locks it in that window. Lock other windows separately. Leave the app loaded to read and search offline. Sending again shares the prior conversation, including tool output, with the same host and provider. This uses more tokens than continuing a saved session.
 
@@ -9,51 +9,11 @@ Use the lock beside **New thread** or choose **Private threads** in the command 
 - Private turns require a Linux host with writable tmpfs at `/dev/shm` and a recent default Codex or Claude Code instance without custom launch arguments. T3 uses the instance's API key or current file-based subscription login. Refresh expired credentials through the regular provider settings. Custom providers, managed credentials, attachments, MCP and background runs are unsupported. Codex uses its workspace sandbox. Claude has file reading, searching and editing tools only.
 - Each send starts a fresh CLI and shows the result when it finishes. It has a four-minute deadline and an 8 MiB output limit. A message is limited to 65,536 characters and the context to 2,000 entries and 524,288 characters. Provider limits may be lower. Oversized histories stay readable.
 - The prompt is encrypted before dispatch. If you lock or disconnect during a turn, a reply can be missing even if an edit completed. Check the project before retrying. If a reply could not be saved, keep the vault open while retrying the save. **Delete private thread** removes only the device record.
-
-## Save an encrypted copy of a normal thread
-
-Choose **Save encrypted copy** from the thread menu or command palette while connected. The first save creates a vault. Choose a unique passphrase of at least 12 characters and keep it somewhere safe. Later saves use the same passphrase and add separate snapshots, including when you save the same thread again.
-
-**Only the saved copy is encrypted.** The original thread, sidebar previews, search results, provider history, logs and backups retain their existing access rules. Saving a copy never deletes or hides the original.
-
-## Read offline
-
-Use HTTPS or localhost in a browser. In a loaded client, open **Settings → Archive → Encrypted copies** or search for **Encrypted copies** in the command palette. Unlock the vault to search titles and transcript text. Open a copy to search within it. **All copies** returns to the list. You can disconnect from the thread's environment after saving. A browser still needs the web app loaded, so keep the tab open before going offline.
-
-Choose **Lock** when finished. Closing the reader, hiding the browser tab or backgrounding the app also locks it. **Remove copy** asks for confirmation and only affects that snapshot. Removing the last copy leaves the vault and its passphrase in place.
-
-## Limits
-
-- Each app installation or browser profile and origin has its own vault. There is no T3 sync, recovery or export. Clearing app or site data, storage eviction or losing the passphrase can make copies unrecoverable. Device backups may include encrypted data.
-- A copy captures the text and tool activity returned by the authenticated transcript API at save time. It includes earlier visible turns, attachment names and any output the provider retained. It excludes attachment bytes, external files, other threads and later edits. Some tools display structured text. Links, images and commands are inert.
-- The vault holds up to 32 MiB of transcript data before encryption. Each save or removal rewrites the encrypted vault. Large histories may take time, especially on mobile. A failure to fetch the transcript, a full vault or a conflicting save leaves the previous copy in place.
-- Use a trusted client and device. The vault protects stored copies at rest. Its existence and size are visible. An unlocked client, malicious app code, browser extensions, screenshots or a compromised device can expose the contents. Locking drops the reader's references to decrypted data and keys. It cannot guarantee memory erasure.
+- Use a unique passphrase of at least 12 characters. Clearing site or app data removes this device’s history. The encrypted vault reveals its size and existence. Each save rewrites it, with a 32 MiB limit before encryption. Other windows cannot overwrite a newer save.
 
 ## Try it with synthetic data
 
-From a checkout with dependencies installed, use a fresh browser profile and a temporary development home. These commands use the built-in Replay provider. Keep the development runner in the foreground.
-
-```sh
-trial=$(mktemp -d)
-mkdir "$trial/home" "$trial/project"
-printf 'Trial directory: %s\n' "$trial"
-env -i PATH="$PATH" HOME="$trial/home" T3CODE_DEV_SEED=0 T3CODE_NO_BROWSER=1 T3CODE_ENVIRONMENT_LABEL=Trial \
-  vp run dev --no-seed --home-dir "$trial/state"
-```
-
-Open the local development URL in that profile. In another shell at the checkout root, set `trial` to the printed directory and run:
-
-```sh
-env -i PATH="$PATH" HOME="$trial/home" node apps/server/src/bin.ts thread start \
-  --base-dir "$trial/state" --provider devReplay --model showcase \
-  --title 'Orchard inventory' "$trial/project" 'Count the pears in our sample data.'
-```
-
-Save the Replay thread, lock it and try a wrong passphrase. With the tab still open, switch the browser to offline mode. Unlock the vault, search for `pears`, and check that the title and transcript disappear from the reader when locked. The original thread should remain in the sidebar. Stop the trial runner with Ctrl+C.
-
-### Exercise private mode without a provider account
-
-On Linux, start a separate trial from the checkout root. The following stub accepts only private turns and returns a synthetic answer. It never contacts a provider. T3's normal provider status probe can show an error because the stub does not run a regular session.
+On Linux, use a fresh browser profile and a checkout with dependencies installed. The following stub accepts only private turns and returns a synthetic answer. It never contacts a provider. T3's normal provider status probe can show an error because the stub does not run a regular session.
 
 ```sh
 trial=$(mktemp -d)

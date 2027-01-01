@@ -93,7 +93,6 @@ const SETTINGS_ROUTE_ROW_ID: Readonly<
   Licenses: "about",
   LicenseDetail: "about",
   Legal: "about",
-  ThreadVault: "archive",
   Archive: "archive",
   OverflowChats: "overflow-threads",
   OverflowPullRequests: "overflow-pullRequests",

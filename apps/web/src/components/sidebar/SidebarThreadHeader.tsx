@@ -98,7 +98,7 @@ export function SidebarThreadHeader({
         <SidebarHeaderIconButton
           label={gt`Private threads`}
           tooltip={gt`Private threads`}
-          onClick={() => openThreadVault("private")}
+          onClick={openThreadVault}
         >
           <LockIcon />
         </SidebarHeaderIconButton>

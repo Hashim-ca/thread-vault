@@ -316,7 +316,6 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
 
     const response = yield* read(thread.id);
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("no-store");
     const transcript = yield* decodeTranscript(yield* Effect.promise(() => response.json()));
     expect(transcript.items).toHaveLength(200);
     expect(transcript.items[0]?.item).toMatchObject({ output });

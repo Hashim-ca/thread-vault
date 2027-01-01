@@ -7,7 +7,6 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
-import { openThreadVault } from "../components/threadVaultDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -358,9 +357,6 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
-          return;
-        case "save-encrypted-copy":
-          openThreadVault(threadRef);
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);

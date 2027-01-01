@@ -1,13 +1,15 @@
 import {
   createThreadVault,
+  privateProviderNames,
+  privateProviders,
   privateVaultName,
   vaultMessages as labels,
-  vaultEntryLabel,
+  vaultEntryLabels,
   vaultPage,
   webVaultCrypto,
   type ThreadVault,
+  type VaultView,
 } from "@t3tools/client-runtime/thread-vault";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import { useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react";
@@ -16,7 +18,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useProjects } from "../state/entities";
 import { Textarea } from "./ui/textarea";
-import { threadVaultStorage, vaultStorage } from "../lib/threadVaultStorage";
+import { vaultStorage } from "../lib/threadVaultStorage";
 import { environmentPresentations } from "../state/presentation";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -33,37 +35,19 @@ import {
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 
-type VaultSource = ScopedThreadRef | "private" | null;
-
-export default function ThreadVaultDialog({ source }: { source: VaultSource }) {
+export default function ThreadVaultDialog() {
   const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
-  return (
-    <VaultSession
-      key={source === "private" ? privateVaultName(accountId) : "copies"}
-      source={source}
-      accountId={accountId}
-    />
-  );
+  return <VaultSession key={privateVaultName(accountId)} accountId={accountId} />;
 }
 
-function VaultSession({ source, accountId }: { source: VaultSource; accountId: string | null }) {
-  const privateMode = source === "private";
+function VaultSession({ accountId }: { accountId: string | null }) {
   const run = useAtomCommand(orchestrationEnvironment.privateTurn, {
     reportFailure: false,
     reportDefect: false,
   });
   const m = useMessages();
-  const load = useAtomCommand(orchestrationEnvironment.threadTranscript, {
-    reportFailure: false,
-    reportDefect: false,
-  });
   const [vault] = useState(() =>
-    privateMode
-      ? createThreadVault(vaultStorage(privateVaultName(accountId)), webVaultCrypto, null, load, {
-          accountId,
-          run,
-        })
-      : createThreadVault(threadVaultStorage, webVaultCrypto, source, load),
+    createThreadVault(vaultStorage(privateVaultName(accountId)), webVaultCrypto, accountId, run),
   );
   const view = useSyncExternalStore(vault.subscribe, vault.read);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Release decrypted state and abort outstanding work when the document leaves the foreground.
@@ -95,28 +79,16 @@ function VaultSession({ source, accountId }: { source: VaultSource; accountId: s
     >
       <DialogPopup className={view.phase === "open" ? "sm:max-w-2xl" : "sm:max-w-md"}>
         <DialogHeader>
-          <DialogTitle>
-            {m(privateMode ? labels.private : view.saving ? labels.save : labels.title)}
-          </DialogTitle>
-          <DialogDescription>
-            {m(privateMode ? labels.privateHelp : view.saving ? labels.notice : labels.local)}
-          </DialogDescription>
+          <DialogTitle>{m(labels.title)}</DialogTitle>
+          <DialogDescription>{m(labels.help)}</DialogDescription>
         </DialogHeader>
         {view.phase === "open" ? (
-          <VaultReader vault={vault} />
+          <VaultReader vault={vault} view={view} />
         ) : (
           <DialogPanel>
-            {privateMode && (
-              <p>
-                {m(labels.local)} {accountId && m(labels.account)}
-              </p>
-            )}
-            {view.saving && (
-              <p className="text-muted-foreground">
-                {m(labels.limit)} {m(labels.local)}
-              </p>
-            )}
-            {view.phase === "empty" && <p>{m(labels.empty)}</p>}
+            <p>
+              {m(labels.local)} {accountId && m(labels.account)}
+            </p>
             {(view.phase === "loading" || view.phase === "busy") && (
               <p role="status">{m(labels.working)}</p>
             )}
@@ -138,9 +110,7 @@ function VaultSession({ source, accountId }: { source: VaultSource; accountId: s
                   );
                 }}
               >
-                {creating && (
-                  <p>{m(vault.privateMode ? labels.privateGuidance : labels.guidance)}</p>
-                )}
+                {creating && <p>{m(labels.guidance)}</p>}
                 <Input
                   nativeInput
                   type="password"
@@ -162,15 +132,7 @@ function VaultSession({ source, accountId }: { source: VaultSource; accountId: s
                   />
                 )}
                 <Button type="submit" className="w-full">
-                  {m(
-                    creating
-                      ? privateMode
-                        ? labels.privateCreate
-                        : labels.create
-                      : view.saving
-                        ? labels.unlockSave
-                        : labels.unlock,
-                  )}
+                  {m(creating ? labels.create : labels.unlock)}
                 </Button>
               </form>
             )}
@@ -185,23 +147,18 @@ function revealLatestReply(element: HTMLDivElement | null) {
   element?.scrollIntoView({ block: "nearest" });
 }
 
-function VaultReader({ vault }: { vault: ThreadVault }) {
+function VaultReader({ vault, view }: { vault: ThreadVault; view: VaultView }) {
   const m = useMessages();
-  const view = useSyncExternalStore(vault.subscribe, vault.read);
-  const { selected, rows, more } = vaultPage(view);
-  const active = Boolean(view.target);
   const environments = useAtomValue(environmentPresentations.presentationsAtom);
-  const canSend = useAtomValue(
+  const permitted = useAtomValue(
     orchestrationEnvironment.privateTurnPermissionAtom(view.target?.environmentId ?? null),
   );
+  const environment = view.target && environments.get(view.target.environmentId);
+  const page = vaultPage(view, permitted, environment?.connection.phase);
+  const { selected, rows } = page;
   return (
     <>
       <div className="space-y-2 px-6 pb-3">
-        {view.saved && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {m(labels.saved)}
-          </p>
-        )}
         {view.error && (
           <p role="alert" className="text-sm text-destructive">
             {m(labels[view.error])}
@@ -209,19 +166,18 @@ function VaultReader({ vault }: { vault: ThreadVault }) {
         )}
         {view.target && (
           <p className="truncate text-xs text-muted-foreground" dir="auto">
-            {view.target.provider === "codex" ? "Codex" : "Claude Code"} ·{" "}
-            {environments.get(view.target.environmentId)?.entry.target.label ??
-              view.target.environmentId}{" "}
-            · {view.target.workspaceRoot}
+            {privateProviderNames[view.target.provider]} ·{" "}
+            {environment?.entry.target.label ?? view.target.environmentId} ·{" "}
+            {view.target.workspaceRoot}
           </p>
         )}
         {selected && <h3 className="truncate font-medium">{selected.title}</h3>}
-        {(!active || selected) && (
+        {page.canSearch && (
           <Input
             nativeInput
             type="search"
-            placeholder={m(vault.privateMode ? labels.privateSearch : labels.search)}
-            aria-label={m(vault.privateMode ? labels.privateSearch : labels.search)}
+            placeholder={m(labels.search)}
+            aria-label={m(labels.search)}
             value={view.query}
             autoComplete="off"
             spellCheck={false}
@@ -230,12 +186,8 @@ function VaultReader({ vault }: { vault: ThreadVault }) {
         )}
       </div>
       <DialogPanel key={view.selected}>
-        {vault.privateMode && !active && !view.query && <PrivateProjects vault={vault} />}
-        {rows.length === 0 && (!vault.privateMode || view.query) && (
-          <p className="text-muted-foreground">
-            {m(view.copies.length ? labels.none : labels.empty)}
-          </p>
-        )}
+        {page.showProjects && <PrivateProjects vault={vault} />}
+        {page.noMatches && <p className="text-muted-foreground">{m(labels.none)}</p>}
         {rows.map((row) =>
           "index" in row ? (
             <Button
@@ -252,7 +204,7 @@ function VaultReader({ vault }: { vault: ThreadVault }) {
           ) : (
             <div key={row.position} className="space-y-1">
               <div className="text-xs font-medium text-muted-foreground capitalize">
-                {vaultEntryLabel(row.kind, m)}
+                {m(vaultEntryLabels[row.kind])}
               </div>
               <div className="select-text text-sm wrap-anywhere whitespace-pre-wrap">
                 {row.text}
@@ -260,82 +212,71 @@ function VaultReader({ vault }: { vault: ThreadVault }) {
             </div>
           ),
         )}
-        {active && !view.query && selected && (
+        {!view.query && selected && (
           <div key={"end-" + selected.entries.length} ref={revealLatestReply} />
         )}
-        {more && (
+        {page.more && (
           <Button variant="outline" onClick={vault.showMore}>
             {m(labels.more)}
           </Button>
         )}
       </DialogPanel>
-      {active && !view.confirming && (
+      {view.target && !view.confirming && (
         <div className="space-y-2 px-6 pb-3">
-          {view.running ? (
+          {page.notice && (
             <p role="status" className="text-sm">
-              {m(labels.privateRunning)}
+              {m(page.notice)}
             </p>
-          ) : view.unsaved ? (
-            <Button onClick={() => void vault.saveReply()}>{m(labels.privateRetry)}</Button>
-          ) : !canSend ? (
-            <p className="text-sm">{m(labels.privateUnavailable)}</p>
-          ) : (
-            <>
-              {selected?.pending && !view.error && (
-                <p className="text-sm">{m(labels.privateMissing)}</p>
-              )}
-              <div className="flex items-end gap-2">
-                <Textarea
-                  rows={2}
-                  value={view.prompt}
-                  aria-label={m(labels.privatePrompt)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  autoCorrect="off"
-                  placeholder={m(labels.privatePrompt)}
-                  onChange={(event) => vault.setPrompt(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !event.shiftKey &&
-                      !event.nativeEvent.isComposing
-                    ) {
-                      event.preventDefault();
-                      void vault.send();
-                    }
-                  }}
-                />
-                <Button disabled={!view.prompt.trim()} onClick={() => void vault.send()}>
-                  {m(labels.privateSend)}
-                </Button>
-              </div>
-            </>
+          )}
+          {page.showRetry && (
+            <Button onClick={() => void vault.saveReply()}>{m(labels.retry)}</Button>
+          )}
+          {page.showPrompt && (
+            <div className="flex items-end gap-2">
+              <Textarea
+                rows={2}
+                value={view.prompt}
+                aria-label={m(labels.prompt)}
+                autoComplete="off"
+                spellCheck={false}
+                autoCorrect="off"
+                placeholder={m(labels.prompt)}
+                onChange={(event) => vault.setPrompt(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void vault.send();
+                  }
+                }}
+              />
+              <Button disabled={!view.prompt.trim()} onClick={() => void vault.send()}>
+                {m(labels.send)}
+              </Button>
+            </div>
           )}
         </div>
       )}
       <DialogFooter>
         {view.confirming ? (
           <>
-            <p className="text-sm">
-              {m(vault.privateMode ? labels.privateWarning : labels.warning)}
-            </p>
+            <p className="text-sm">{m(labels.warning)}</p>
             <Button variant="outline" onClick={vault.cancelRemoval}>
               {m(labels.cancel)}
             </Button>
             <Button variant="destructive" onClick={() => void vault.remove()}>
-              {m(vault.privateMode ? labels.privateRemove : labels.remove)}
+              {m(labels.remove)}
             </Button>
           </>
         ) : (
           <>
-            {(selected || active) && !view.running && !view.unsaved && (
+            {page.canLeave && (
               <Button variant="outline" onClick={() => vault.select(null)}>
-                {m(vault.privateMode ? labels.privateBack : labels.back)}
+                {m(labels.back)}
               </Button>
             )}
-            {selected && !view.running && !view.unsaved && (
+            {selected && page.canLeave && (
               <Button variant="ghost" onClick={() => void vault.remove()}>
-                {m(vault.privateMode ? labels.privateRemove : labels.remove)}
+                {m(labels.remove)}
               </Button>
             )}
             <Button
@@ -360,10 +301,8 @@ function PrivateProjects({ vault }: { vault: ThreadVault }) {
   const environments = useAtomValue(environmentPresentations.presentationsAtom);
   return (
     <div className="space-y-2 pb-3">
-      <h3 className="text-sm font-medium">{m(labels.privateNew)}</h3>
-      {!projects.length && (
-        <p className="text-sm text-muted-foreground">{m(labels.privateUnavailable)}</p>
-      )}
+      <h3 className="text-sm font-medium">{m(labels.new)}</h3>
+      {!projects.length && <p className="text-sm text-muted-foreground">{m(labels.offline)}</p>}
       {projects.map(({ id, environmentId, workspaceRoot, title }) => (
         <div className="flex items-center gap-2" key={environmentId + ":" + id}>
           <div className="min-w-0 flex-1">
@@ -373,7 +312,7 @@ function PrivateProjects({ vault }: { vault: ThreadVault }) {
               {workspaceRoot}
             </p>
           </div>
-          {(["codex", "claudeAgent"] as const).map((provider) => (
+          {privateProviders.map((provider) => (
             <Button
               key={provider}
               variant="outline"
@@ -381,7 +320,7 @@ function PrivateProjects({ vault }: { vault: ThreadVault }) {
                 vault.compose({ environmentId, projectId: id, workspaceRoot, provider })
               }
             >
-              {provider === "codex" ? "Codex" : "Claude Code"}
+              {privateProviderNames[provider]}
             </Button>
           ))}
         </div>

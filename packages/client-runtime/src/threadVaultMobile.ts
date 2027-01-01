@@ -22,36 +22,19 @@ export function mobileVaultFiles(
   read: (file: string) => Promise<string | null>,
   write: (file: string, value: string) => Promise<void>,
 ) {
-  const stores = new Map<string, VaultStorage>();
-  return (file: string) => {
-    const current = stores.get(file);
-    if (current) return current;
-    const storage = mobileVaultStorage(
-      () => read(file),
-      (value) => write(file, value),
-    );
-    stores.set(file, storage);
-    return storage;
-  };
-}
-
-// The app's documents directory has one process, but two screens can race a save.
-export function mobileVaultStorage(
-  read: VaultStorage["read"],
-  write: (value: string) => Promise<void>,
-): VaultStorage {
-  let writing = false;
-  return {
-    read,
+  // The documents directory has one process, but two screens can race a save.
+  const writing = new Set<string>();
+  return (file: string): VaultStorage => ({
+    read: () => read(file),
     async replace(expected, value) {
-      if (writing) throw new Error("Vault busy.");
-      writing = true;
+      if (writing.has(file)) throw new Error("Vault busy.");
+      writing.add(file);
       try {
-        if ((await read()) !== expected) throw new Error("Vault changed.");
-        await write(value);
+        if ((await read(file)) !== expected) throw new Error("Vault changed.");
+        await write(file, value);
       } finally {
-        writing = false;
+        writing.delete(file);
       }
     },
-  };
+  });
 }

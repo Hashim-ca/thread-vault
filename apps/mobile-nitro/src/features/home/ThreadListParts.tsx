@@ -485,7 +485,7 @@ export function ProjectFolderHeader(props: {
       </Pressable>
       <Pressable
         accessibilityTitle={m(msg("Private threads"))}
-        onPress={() => navigation.push("ThreadVault", { private: true })}
+        onPress={() => navigation.push("ThreadVault")}
         layout={{ width: 32, height: 40, alignItems: "center", justifyContent: "center" }}
       >
         <Icon name="lock" size={14} color={mutedColor} />

@@ -24,7 +24,6 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
-import { openThreadVault } from "../threadVaultDialogStore";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -390,12 +389,6 @@ export function ArchivedThreadsPanel() {
   const empty = archivedGroups.length === 0 && !isLoadingArchive && !archiveError;
   return (
     <SettingsPageContainer className={empty ? "min-h-full" : ""}>
-      <SettingsRow
-        title={gt`Encrypted copies`}
-        control={
-          <Button variant="outline" onClick={() => openThreadVault(null)}>{gt`Open vault`}</Button>
-        }
-      />
       {empty ? (
         <SettingsSection
           id={searchableSetting("archive").id}

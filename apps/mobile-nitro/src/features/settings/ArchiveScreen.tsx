@@ -28,8 +28,6 @@ import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { Fragment, useEffect, useState } from "react";
 import { msg } from "gt-i18n";
-import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
-import type { SettingsRoutes } from "../../routes.ts";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -283,7 +281,6 @@ function ArchivedThreadRow(props: {
 
 /** apps/mobile's Archive page: archived threads on every saved environment, with unarchive. */
 export function ArchiveScreen() {
-  const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const theme = useTheme();
   const size = useTextRoles();
   const m = useMessages();
@@ -370,15 +367,6 @@ export function ArchiveScreen() {
         gap={0}
         refreshControl={{ refreshing: archive.isLoading && groups.length > 0, onRefresh: refresh }}
       >
-        <View key="vault" layout={{ paddingBottom: SETTINGS_SECTION_GAP }}>
-          <GroupedSection>
-            <GroupedRow
-              icon="lock"
-              title={m(msg("Encrypted copies"))}
-              onPress={() => navigation.push("ThreadVault")}
-            />
-          </GroupedSection>
-        </View>
         {archive.error === null ? null : (
           <View key="error" layout={{ paddingBottom: SETTINGS_SECTION_GAP }}>
             <GroupedSection title={m(msg("Could not load every archive"))}>

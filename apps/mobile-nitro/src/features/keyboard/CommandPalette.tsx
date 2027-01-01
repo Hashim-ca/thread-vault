@@ -581,23 +581,9 @@ function OpenCommandPaletteContent() {
       kind: "action",
       title: m(msg("Private threads")),
       searchTerms: ["private", "thread", "lock"],
-      run: () => openTabDetail("Chats", "ThreadVault", { private: true }),
-    });
-    actions.push({
-      key: "openThreadVault",
-      kind: "action",
-      title: m(msg("Encrypted copies")),
-      searchTerms: ["archive", "private", "vault"],
       run: () => openTabDetail("Chats", "ThreadVault"),
     });
     if (activeThreadRef) {
-      actions.push({
-        key: "saveEncryptedCopy",
-        kind: "action",
-        title: m(msg("Save encrypted copy")),
-        searchTerms: ["archive", "private", "vault"],
-        run: () => openTabDetail("Chats", "ThreadVault", activeThreadRef),
-      });
       const threadActions = [
         ["agents", m(msg("Agents")), ["agents", "subagents", "workers"]],
         ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],

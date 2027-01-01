@@ -1,6 +1,6 @@
 import type { VaultStorage } from "@t3tools/client-runtime/thread-vault";
 
-// Compare and replace in one transaction so another tab cannot silently lose a copy.
+// Compare and replace in one transaction so another tab cannot silently lose a turn.
 function accessVault(
   name: string,
   write?: { expected: string | null; value: string },
@@ -48,4 +48,3 @@ export function vaultStorage(name: string): VaultStorage {
     },
   };
 }
-export const threadVaultStorage = vaultStorage("copies");
