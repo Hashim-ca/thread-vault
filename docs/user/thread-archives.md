@@ -2,7 +2,7 @@
 
 This fork includes a standalone command-line exporter and browser reader. Run the exporter on a trusted computer with Node 24 and a reviewed checkout (`vp i`). Use a private terminal outside any recorded agent session. Build the reader yourself. Opening a reader supplied with an untrusted archive could expose your passphrase.
 
-**Only the copy is protected.** T3 still has the original title, messages, tools, search indexes and previews. Provider logs, backups, linked threads and files are unaffected. Nothing is deleted. The exporter reads one thread's current v2 timeline in a single read transaction. It includes message text and stored activity, which can include sensitive tool arguments and results. It skips attachment files, external output files and other threads' timelines. Stored previews can already be truncated. Wait until the turn finishes. This is a reading copy, unsuitable for restoring a workspace.
+**Only the copy is protected.** T3 still has the original title, messages, tools, search indexes and previews. Provider logs, backups, linked threads and files are unaffected. Nothing is deleted. The exporter reads one thread's visible v2 timeline in a single read transaction. Conversation forks include inherited history through the fork point, even if the source is later rewound. Side chats keep only their own timeline. Missing source data or a missing fork boundary stops the export. It includes message text and stored activity, which can include sensitive tool arguments and results. It skips attachment files, external output files and unrelated timelines. Stored previews can already be truncated. Wait until the turn finishes. This is a reading copy, unsuitable for restoring a workspace.
 
 ## Try it without starting T3
 
@@ -16,11 +16,13 @@ node --input-type=module - "$trial/sample.sqlite" <<'JS'
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync(process.argv[2]);
 db.exec(`
-  CREATE TABLE orchestration_v2_projection_threads(thread_id, title, deleted_at);
-  CREATE TABLE orchestration_v2_projection_turn_items(turn_item_id, thread_id, ordinal, type, payload_json);
-  INSERT INTO orchestration_v2_projection_threads VALUES ('sample', 'Orchard inventory', NULL);
+  CREATE TABLE orchestration_v2_projection_threads(thread_id, title, deleted_at, created_at, payload_json DEFAULT '{}', fork_run_ids_json);
+  CREATE TABLE orchestration_v2_projection_runs(thread_id, run_id, ordinal, status, completed_at, payload_json);
+  CREATE TABLE orchestration_v2_projection_run_attempts(thread_id, run_id, root_node_id, status);
+  CREATE TABLE orchestration_v2_projection_turn_items(turn_item_id, thread_id, ordinal, type, payload_json, run_id, node_id, status, inline_work_output DEFAULT 0);
+  INSERT INTO orchestration_v2_projection_threads(thread_id,title,deleted_at) VALUES ('sample', 'Orchard inventory', NULL);
 `);
-const add = db.prepare("INSERT INTO orchestration_v2_projection_turn_items VALUES (?, 'sample', ?, ?, ?)");
+const add = db.prepare("INSERT INTO orchestration_v2_projection_turn_items(turn_item_id,thread_id,ordinal,type,payload_json) VALUES (?, 'sample', ?, ?, ?)");
 for (const [index, item] of [
   {type: "user_message", text: "Which trees are ready to harvest?"},
   {type: "command_execution", input: "inventory --row south", output: "18 baskets"},
