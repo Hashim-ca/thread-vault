@@ -80,6 +80,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   MessageSquareDashedIcon,
+  LockIcon,
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
@@ -296,6 +297,7 @@ import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { openThreadVault } from "./threadVaultDialogStore";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
@@ -1729,6 +1731,15 @@ function OpenCommandPaletteDialog(props: {
       });
     }
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:open-thread-vault",
+    searchTerms: ["archive", "private", "vault", "encrypted", "copies"],
+    title: gt`Encrypted copies`,
+    icon: <LockIcon className={ITEM_ICON_CLASS} />,
+    run: async () => openThreadVault(null),
+  });
 
   if (activeThreadReferenceCopyTarget !== null) {
     actionItems.push({

@@ -109,7 +109,6 @@ import {
   isShownUserMessageItem,
 } from "./modelSwitch.ts";
 import {
-  createInheritedTurnItemVisibility,
   createOrchestrationV2TurnItemVisibility,
   withPreviousProviderTurnUsage,
 } from "@t3tools/shared/orchestrationV2Timeline";
@@ -2507,6 +2506,28 @@ function isTurnItemAtOrBeforeRun(input: {
   }
   const ordinal = input.runOrdinalById.get(input.itemRunId);
   return ordinal !== undefined && ordinal <= input.sourceRunOrdinal;
+}
+
+// Run ordinals enforce the fork cutoff; this keeps later rollbacks from hiding
+// inherited history while retaining cancellation evidence for undelivered input.
+function createInheritedTurnItemVisibility(
+  source: Parameters<typeof createOrchestrationV2TurnItemVisibility>[0],
+) {
+  const cancelledRunIds = new Set(
+    source.attempts
+      .filter((attempt) => attempt.status === "cancelled")
+      .map((attempt) => attempt.runId),
+  );
+  return createOrchestrationV2TurnItemVisibility({
+    ...source,
+    runs: source.runs.flatMap((run) =>
+      run.status !== "rolled_back"
+        ? [run]
+        : cancelledRunIds.has(run.id)
+          ? [{ ...run, status: "cancelled" as const }]
+          : [],
+    ),
+  });
 }
 
 // Rollback stamps completedAt; a fork made after the rewind never received that run.

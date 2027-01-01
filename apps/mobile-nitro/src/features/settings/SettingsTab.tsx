@@ -28,6 +28,7 @@ import { AccessClientScreen } from "./AccessClientScreen.tsx";
 import { AccessPermissionsScreen, AccessScreen } from "./AccessScreen.tsx";
 import { AddEnvironmentScreen } from "./AddEnvironmentScreen.tsx";
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
+import { ThreadVaultScreen } from "../thread/ThreadVaultScreen.tsx";
 import { ArchiveScreen } from "./ArchiveScreen.tsx";
 import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
 import { DiffsScreen } from "./DiffsScreen.tsx";
@@ -575,6 +576,11 @@ export function SettingsTab() {
         component={StandardLabsScreen}
         getId={() => "Labs"}
         options={{ title: m(msg("Labs")) }}
+      />
+      <SettingsStack.Screen
+        name="ThreadVault"
+        component={ThreadVaultScreen}
+        options={{ title: m(msg("Encrypted copies")) }}
       />
       <SettingsStack.Screen
         name="Archive"

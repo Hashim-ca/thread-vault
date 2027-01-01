@@ -34,6 +34,7 @@ export type ThreadActionMenuId =
   | "copy"
   | "copy-path"
   | "copy-branch"
+  | "save-encrypted-copy"
   | "copy-thread"
   | "copy-thread-id"
   | "archive"
@@ -179,6 +180,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy-path",
     "copy-branch",
     "copy-thread",
+    "save-encrypted-copy",
     "copy-thread-id",
   ].includes(action);
 }
@@ -518,6 +520,7 @@ export function buildSidebarThreadMenuItems(
         },
         handOff,
       ),
+      { id: "save-encrypted-copy", label: resolve(msg("Save encrypted copy")) },
       { id: "copy-thread", label: resolve(msg("Copy link")) },
       {
         id: "copy",
@@ -701,6 +704,7 @@ export function buildThreadActionMenuItems(
       icon: "copy",
       children: copyChildren(state.branch, resolve),
     },
+    { id: "save-encrypted-copy", label: resolve(msg("Save encrypted copy")), icon: "archive" },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
     {
       id: "archive",

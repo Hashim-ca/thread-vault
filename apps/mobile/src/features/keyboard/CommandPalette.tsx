@@ -487,7 +487,21 @@ export function CommandPalette(props: {
         },
       });
     }
+    actions.push({
+      key: "openThreadVault",
+      kind: "action",
+      title: gt`Encrypted copies`,
+      searchTerms: ["archive", "private", "vault"],
+      run: () => navigation.navigate("ThreadVault"),
+    });
     if (activeThreadRef) {
+      actions.push({
+        key: "saveEncryptedCopy",
+        kind: "action",
+        title: gt`Save encrypted copy`,
+        searchTerms: ["archive", "private", "vault"],
+        run: () => navigation.navigate("ThreadVault", activeThreadRef),
+      });
       const threadActions = [
         ["files", gt`Go to file`, ["open", "files", "browse", "search"]],
         ["agents", gt`Agents`, ["subagents", "agents", "workers"]],

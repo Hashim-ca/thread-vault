@@ -254,6 +254,7 @@ export type DetailRoutes = AddProjectRoutes & {
   ThreadAgents: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadBackgroundWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadPullRequests: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadVault: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | undefined;
   ThreadGuestShare: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadHandoff: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadWorkspace: {
@@ -466,6 +467,7 @@ export type SettingsRoutes = {
   LicenseDetail: { readonly entryKey: string };
   Legal: undefined;
   Labs: undefined;
+  ThreadVault: undefined;
   Archive: undefined;
   /** apps/mobile's ConnectOnboarding: the account's environments, after a T3 Connect sign-in. */
   ConnectOnboarding: undefined;

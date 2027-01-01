@@ -308,6 +308,7 @@ export function ArchivedThreadsScreen(props: {
   readonly onUnarchiveThread: (thread: EnvironmentThreadShell) => void;
 }) {
   const { onDeleteThread, onUnarchiveThread } = props;
+  const navigation = useNavigation();
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
@@ -427,6 +428,9 @@ export function ArchivedThreadsScreen(props: {
         sortOrder={props.sortOrder}
       />
 
+      <View className="px-4 pb-3">
+        <Button label={gt`Encrypted copies`} onPress={() => navigation.navigate("ThreadVault")} />
+      </View>
       <SettingsScreenContent avoidsKeyboard>
         <GestureDetector gesture={archiveScrollGesture}>
           <LegendList

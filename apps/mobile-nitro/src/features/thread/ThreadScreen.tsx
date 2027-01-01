@@ -844,6 +844,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
+    {
+      id: "thread-save-encrypted-copy",
+      title: m(msg("Save encrypted copy")),
+      icon: "lock",
+      onPress: () => navigation.push("ThreadVault", threadRef),
+    },
     ...(canShareWithGuest
       ? [
           {

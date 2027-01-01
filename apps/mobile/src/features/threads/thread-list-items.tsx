@@ -2034,6 +2034,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         : []),
     ];
     const copyActions: MenuAction[] = [
+      { id: "save-encrypted-copy", title: gt`Save encrypted copy`, image: "lock" },
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
     ];
@@ -2181,6 +2182,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             (error instanceof Error ? errorDisplayMessage(error, m) : null) ??
               m(msg("The thread could not be marked unread.")),
           );
+        });
+      }
+      if (nativeEvent.event === "save-encrypted-copy") {
+        navigation.navigate("ThreadVault", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
         });
       }
       if (nativeEvent.event === "copy-thread") {
